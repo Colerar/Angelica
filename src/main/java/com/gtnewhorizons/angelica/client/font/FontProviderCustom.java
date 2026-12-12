@@ -23,7 +23,7 @@ import java.util.Objects;
 
 import static com.gtnewhorizons.angelica.client.font.FontStrategist.getFontName;
 
-public final class FontProviderCustom implements FontProvider {
+public final class FontProviderCustom implements FontProvider, GlyphCoverage.Source {
 
     public static final Logger LOGGER = LogManager.getLogger("Angelica");
     static final int ATLAS_SIZE = 128;
@@ -65,6 +65,7 @@ public final class FontProviderCustom implements FontProvider {
 
         for (int i = 0; i < ATLAS_COUNT; i++) {
             if (this.atlasTextures[i] != 0) {
+                GlyphCoverage.forget(this.atlasTextures[i]);
                 GLSMTextures.glDeleteTextures(this.atlasTextures[i]);
                 this.atlasTextures[i] = 0;
             }
@@ -225,6 +226,11 @@ public final class FontProviderCustom implements FontProvider {
         return fa;
     }
 
+    @Override
+    public BufferedImage coverageRaster(int id) {
+        return rasterize(id);
+    }
+
     private synchronized BufferedImage rasterize(int id) {
         final Font f = this.font;
         final FontAtlas fa = this.fontAtlases[id];
@@ -247,7 +253,8 @@ public final class FontProviderCustom implements FontProvider {
         final IntBuffer pixelBuffer = memAllocInt(pixels.length);
         pixelBuffer.put(pixels);
         pixelBuffer.flip();
-        GLSMTextures.glTexImage2D(GL11.GL_TEXTURE_2D, 0, GL11.GL_RGBA, image.getWidth(), image.getHeight(), 0, GL12.GL_BGRA, GL12.GL_UNSIGNED_INT_8_8_8_8_REV, pixelBuffer);
+        GlyphCoverage.upload(GL11.GL_TEXTURE_2D, 0, GL11.GL_RGBA, image.getWidth(), image.getHeight(), 0,
+            GL12.GL_BGRA, GL12.GL_UNSIGNED_INT_8_8_8_8_REV, pixelBuffer, this, id);
         memFree(pixelBuffer);
 
         this.atlasTextures[id] = texture;

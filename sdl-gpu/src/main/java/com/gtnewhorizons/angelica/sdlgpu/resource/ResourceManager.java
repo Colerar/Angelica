@@ -60,6 +60,8 @@ import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.ints.IntOpenHashSet;
 import it.unimi.dsi.fastutil.longs.Long2LongOpenHashMap;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
+import it.unimi.dsi.fastutil.longs.Long2ObjectMap;
+import com.gtnewhorizons.angelica.glsm.GLStateManager;
 import it.unimi.dsi.fastutil.longs.LongArrayFIFOQueue;
 import it.unimi.dsi.fastutil.ints.IntArrayList;
 import it.unimi.dsi.fastutil.longs.LongArrayList;
@@ -767,6 +769,95 @@ public final class ResourceManager {
     public void recycleGpuBufferPool(long currentFrame) {
         gpuPoolCurrentFrame = currentFrame;
         recycleBatchSegments(currentFrame);
+        adaptive$recycle(currentFrame);
+    }
+
+    private long adaptive$next, adaptive$since, adaptive$firstFrame, adaptive$lastFrame;
+    private int[] adaptive$low;
+    private boolean adaptive$draining;
+    private long adaptive$batchCount, adaptive$xferCount, adaptive$gpuCount;
+
+    // Sample idle capacity for eight seconds before trimming. Never touch pending transfers,
+    // mapped frame arenas or live resources. Run only on the normal frame recycling path.
+    private void adaptive$recycle(long frame) {
+        if ((frame & 3L) != 0 || !GLStateManager.isSplashComplete()) return;
+        long now=System.nanoTime();
+        if (adaptive$low==null) {
+            adaptive$low=new int[xferFreeBuckets.length+1];
+            adaptive$next=now+8_000_000_000L;
+        }
+        if (now-adaptive$next<0 || frame==adaptive$lastFrame) return;
+        adaptive$lastFrame=frame;
+        if (!adaptive$draining) {
+            if (adaptive$since==0) {
+                adaptive$since=now;
+                adaptive$firstFrame=frame;
+                java.util.Arrays.fill(adaptive$low,Integer.MAX_VALUE);
+            }
+            synchronized(xferPoolLock) {
+                for(int i=0;i<adaptive$low.length;i++) {
+                    int free=i==xferFreeBuckets.length ? batchSegmentFree.size() : xferFreeBuckets[i].size();
+                    adaptive$low[i]=Math.min(adaptive$low[i],free);
+                }
+            }
+            if (now-adaptive$since<8_000_000_000L || frame-adaptive$firstFrame<240) return;
+            adaptive$draining=true;
+        }
+        // Bound work per frame. Stop a bucket's trim as soon as its reserve is needed.
+        for(int budget=2;budget>0;budget--) {
+            long id=adaptive$takeTransfer();
+            if (id!=0) {
+                releaseTransferBufferHandle(id);
+                continue;
+            }
+            id=adaptive$takeGpu(frame);
+            if (id!=0) {
+                releaseBufferHandle(id);
+                adaptive$gpuCount++;
+                continue;
+            }
+            adaptive$draining=false;
+            adaptive$since=0;
+            adaptive$next=now+30_000_000_000L;
+            break;
+        }
+    }
+    private long adaptive$takeTransfer() {
+        synchronized(xferPoolLock) {
+            int batch=xferFreeBuckets.length;
+            for(int i=batch;i>=0;i--) {
+                if(i!=batch && XFER_BUCKET_SIZES[i]<262144) continue;
+                LongArrayFIFOQueue free=i==batch ? batchSegmentFree : xferFreeBuckets[i];
+                int keep=i==batch ? 3 : 2;
+                adaptive$low[i]=Math.min(adaptive$low[i],free.size());
+                if(adaptive$low[i]<=keep) continue;
+                if(i==batch && !batchSegmentPending.isEmpty()) continue;
+                adaptive$low[i]--;
+                if(i==batch) adaptive$batchCount++;
+                else adaptive$xferCount++;
+                return free.dequeueLong();
+            }
+            return 0;
+        }
+    }
+    private long adaptive$takeGpu(long frame) {
+        wLock.lock();
+        try {
+            for(Long2ObjectMap.Entry<GpuBucket> e:gpuBufferPool.long2ObjectEntrySet()) {
+                int bucket=(int)e.getLongKey();
+                if(bucket<0 || bucket>=GPU_BUFFER_BUCKET_SIZES.length || GPU_BUFFER_BUCKET_SIZES[bucket]<1048576L) continue;
+                GpuBucket b=e.getValue();
+                int n=b.handles.size();
+                if(n<=1 || n!=b.frames.size()) continue;
+                for(int i=n-1;i>=0;i--) {
+                    long age=frame-b.frames.getLong(i);
+                    if(age<240) continue;
+                    b.frames.removeLong(i);
+                    return b.handles.removeLong(i);
+                }
+            }
+            return 0;
+        } finally { wLock.unlock(); }
     }
 
     private void drainGpuBufferPool() {

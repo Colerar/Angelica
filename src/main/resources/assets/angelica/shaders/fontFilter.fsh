@@ -17,13 +17,19 @@ Hacky multisampling and fake anisotropic filtering. Cursed beyond belief. There 
 means of achieving the produced effects, but this appears to work without noticeable performance losses.
 */
 
+uniform int u_GlyphCoverageR;
+float readCoverage(vec2 uv) {
+    vec4 pixel = texture(sampler, uv);
+    return u_GlyphCoverageR != 0 ? pixel.r : pixel.a;
+}
+
 float txSample(vec2 uv, float du, float dv, float factorU, float factorV) {
     float finalU = uv.x + factorU * du;
     float finalV = uv.y + factorV * dv;
     if (finalU < tB.x || finalU > tB.y || finalV < tB.z || finalV > tB.w) {
         return 0.0;
     }
-    return texture(sampler, vec2(finalU, finalV)).a;
+    return readCoverage(vec2(finalU, finalV));
 }
 
 void main() {
@@ -32,7 +38,7 @@ void main() {
     if (texCoord.s != 0.0 || texCoord.t != 0.0) {
         if (aaMode == 0) {
             // No AA - single texture sample
-            col.a = original_alpha * texture(sampler, texCoord).a;
+            col.a = original_alpha * readCoverage(texCoord);
         } else {
             vec2 texScaled = texCoord * strength;
             float fu = abs(dFdx(texScaled.x)) + abs(dFdy(texScaled.x));

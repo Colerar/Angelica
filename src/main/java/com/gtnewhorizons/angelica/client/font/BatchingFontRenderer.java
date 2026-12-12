@@ -141,7 +141,7 @@ public class BatchingFontRenderer {
         FontProviderMC.get(this.isSGA).locationFontTexture = this.locationFontTexture;
 
         fontShaderId = FontAAShader.getProgram().getProgramId();
-        AAMode = GLSMPrograms.glGetUniformLocation(fontShaderId, "aaMode");
+        AAMode = GlyphCoverage.uniform(fontShaderId, "aaMode");
         AAStrength = GLSMPrograms.glGetUniformLocation(fontShaderId, "strength");
         fontBrightness = GLSMPrograms.glGetUniformLocation(fontShaderId, "fontBrightness");
         alphaTestRefLocation = GLSMPrograms.glGetUniformLocation(fontShaderId, "alphaTestRef");
@@ -1093,6 +1093,7 @@ public class BatchingFontRenderer {
                 }
                 if (cmd.texture != 0) {
                     bindIntTexture(owner, cmd.texture);
+                    GlyphCoverage.select(cmd.texture);
                 }
                 flushLastTexture = cmd.texture;
             }
@@ -1209,6 +1210,7 @@ public class BatchingFontRenderer {
                     } else {
                         GLSMTextures.enableTexture();
                         bindIntTexture(owner, cmd.texture);
+                        GlyphCoverage.forOtherShader(cmd.texture);
                     }
                     lastTexture = cmd.texture;
                 }
@@ -1947,6 +1949,7 @@ public class BatchingFontRenderer {
 
     public void bindGlyphTexture(int texture) {
         bindIntTexture(this, texture);
+        GlyphCoverage.forOtherShader(texture);
     }
 
     private boolean updateLightingFactor() {

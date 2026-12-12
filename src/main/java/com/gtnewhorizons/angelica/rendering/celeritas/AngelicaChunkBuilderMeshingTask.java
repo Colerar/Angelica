@@ -635,7 +635,7 @@ public abstract class AngelicaChunkBuilderMeshingTask extends ChunkBuilderTask<C
         boolean blockAllowsSmoothLighting = Minecraft.isAmbientOcclusionEnabled() // smooth lighting on
             && block.getLightValue() == 0; // does not emit real block light
         buildContext.copyRawBuffer(rawBuffer, vertexOffset, vertexCount, vertexStates, shaderOverrideBlockIds,
-            buffers, passMaterial, isShaderPackOverride, blockAllowsSmoothLighting);
+            buffers, passMaterial, isShaderPackOverride, blockAllowsSmoothLighting, OreSurface.ore(block));
 
         if (contextEncoder != null) {
             contextEncoder.finishRenderingBlock();

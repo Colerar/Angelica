@@ -121,11 +121,19 @@ public class AngelicaChunkBuildContext extends ChunkBuildContext {
         }
     }
 
-    @SuppressWarnings("unchecked")
     public void copyRawBuffer(int[] rawBuffer, int vertexOffset, int vertexCount, int[] vertexStates,
                               int[] shaderOverrideBlockIds,
                               ChunkBuildBuffers buffers, Material material, boolean isShaderPackOverride,
                               boolean blockAllowsSmoothLighting) {
+        copyRawBuffer(rawBuffer, vertexOffset, vertexCount, vertexStates, shaderOverrideBlockIds, buffers,
+            material, isShaderPackOverride, blockAllowsSmoothLighting, false);
+    }
+
+    @SuppressWarnings("unchecked")
+    void copyRawBuffer(int[] rawBuffer, int vertexOffset, int vertexCount, int[] vertexStates,
+                              int[] shaderOverrideBlockIds,
+                              ChunkBuildBuffers buffers, Material material, boolean isShaderPackOverride,
+                              boolean blockAllowsSmoothLighting, boolean oreSurface) {
         if (vertexCount == 0) {
             return;
         }
@@ -248,6 +256,7 @@ public class AngelicaChunkBuildContext extends ChunkBuildContext {
             // Apply RGB block light tint from provider
             applyBlockLightTint(worldX, worldY, worldZ, vertices);
 
+            OreSurface.adjust(oreSurface, sprite, facing, vertices);
             final Material correctMaterial = materialSelector.select(facing, sprite, hasVertexTransparency);
             final var builder = buffers.get(correctMaterial);
 
